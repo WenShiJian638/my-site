@@ -112,24 +112,27 @@
   }
   .btn:active { transform: scale(0.96); }
 
-  /* 隐藏的音乐播放器容器：不显示弹窗，但在屏幕外运行 iframe */
-  .music-holder {
+  /* 音频错误提示 */
+  .music-error {
     position: fixed;
-    left: -9999px;
-    top: -9999px;
-    width: 330px;
-    height: 86px;
-    opacity: 0;
-    pointer-events: none;
-    overflow: hidden;
-    z-index: -1;
+    left: 50%;
+    bottom: 140px;
+    transform: translateX(-50%);
+    padding: 9px 16px;
+    background: rgba(180, 30, 30, 0.92);
+    color: #fff;
+    font-size: 12px;
+    font-family: "PingFang SC", sans-serif;
+    letter-spacing: 0.08em;
+    border-radius: 10px;
+    display: none;
+    z-index: 10;
+    max-width: 86%;
+    text-align: center;
+    line-height: 1.5;
+    box-shadow: 0 8px 24px rgba(0,0,0,0.4);
   }
-  .music-holder iframe {
-    display: block;
-    border: 0;
-    width: 330px;
-    height: 86px;
-  }
+  .music-error.show { display: block; }
 
   .wish {
     position: fixed; left: 50%; top: 50%;
@@ -160,6 +163,7 @@
     .btn { padding: 9px 15px; font-size: 12px; letter-spacing: 0.12em; }
     .dock { gap: 8px; }
     .topbar { top: 12px; }
+    .music-error { bottom: 120px; font-size: 11px; }
   }
 </style>
 </head>
@@ -178,8 +182,7 @@
 
 <div class="hint" id="hint">点击任意处播放音乐 · 拖动旋转 · 点击「许个愿」许愿</div>
 
-<!-- 隐藏音乐容器：不显示弹窗，iframe 在屏幕外运行 -->
-<div class="music-holder" id="musicHolder" aria-hidden="true"></div>
+<div class="music-error" id="musicError"></div>
 
 <div class="dock">
   <button class="btn" id="snowBtn">停 雪</button>
@@ -860,70 +863,104 @@
     });
   }
 
-  /* ---------- 背景音乐：隐藏 iframe；首次任意点击开始播放；按钮切换播放/暂停 ---------- */
+  /* ---------- 背景音乐：<audio> + 网易云外部链接 ---------- */
   var musicBtn = document.getElementById('musicBtn');
-  var musicHolder = document.getElementById('musicHolder');
-  var musicFrame = null;
-  var musicPlaying = false;
-  var musicActivated = false;
-  var suppressNextMusicClick = false;
+  var musicErrorEl = document.getElementById('musicError');
 
-  var MUSIC_SRC = 'https://music.163.com/outchain/player?type=2&id=2659260745&auto=1&height=66';
+  /*
+    ⚠️ 重要说明
+    下面的 URL 是网易云「外部链接」接口，2024 年后大量歌曲已经失效/受限。
+    如果点击页面后没声音，请把这里替换成你自己的可用 mp3 直链：
+      - 本地 mp3：'./xiaobai.mp3'（把 mp3 文件放到 HTML 同目录）
+      - 自己托管的直链：'https://你的域名/xiaobai.mp3'
+      - 测试用公开音频（验证代码逻辑是否通）：
+          'https://www.soundhelix.com/examples/mp3/SoundHelix-Song-1.mp3'
+  */
+  var MUSIC_URL = 'https://music.163.com/song/media/outer/url?id=2659260745.mp3';
 
-  function createMusicFrame() {
-    if (musicFrame || !musicHolder) return;
-    musicFrame = document.createElement('iframe');
-    musicFrame.setAttribute('frameborder', 'no');
-    musicFrame.setAttribute('border', '0');
-    musicFrame.setAttribute('marginwidth', '0');
-    musicFrame.setAttribute('marginheight', '0');
-    musicFrame.setAttribute('allow', 'autoplay');
-    musicFrame.width = '330';
-    musicFrame.height = '86';
-    musicFrame.src = MUSIC_SRC + '&_=' + Date.now();
-    musicHolder.appendChild(musicFrame);
+  var audio = new Audio();
+  audio.loop = true;
+  audio.preload = 'auto';
+  audio.volume = 0.7;
+
+  var musicTried = false;     // 是否已尝试过首次触发（无论成功失败）
+  var musicPlaying = false;   // 当前是否在播放
+  var musicErrTimer = null;
+
+  function showMusicError(msg) {
+    if (!musicErrorEl) return;
+    musicErrorEl.textContent = msg;
+    musicErrorEl.classList.add('show');
+    clearTimeout(musicErrTimer);
+    musicErrTimer = setTimeout(function () {
+      musicErrorEl.classList.remove('show');
+    }, 5200);
   }
 
-  function destroyMusicFrame() {
-    if (musicFrame && musicFrame.parentNode) {
-      musicFrame.parentNode.removeChild(musicFrame);
+  function hideMusicError() {
+    if (!musicErrorEl) return;
+    clearTimeout(musicErrTimer);
+    musicErrorEl.classList.remove('show');
+  }
+
+  audio.addEventListener('error', function () {
+    showMusicError('音频加载失败：链接可能已失效，请在代码里替换 MUSIC_URL 为可用的 mp3 直链');
+  });
+
+  audio.src = MUSIC_URL;
+
+  function playMusic() {
+    hideMusicError();
+    var p;
+    try {
+      p = audio.play();
+    } catch (err) {
+      showMusicError('音频播放异常：' + (err && err.message ? err.message : err));
+      return;
     }
-    musicFrame = null;
+    if (p && p.then) {
+      p.then(function () {
+        musicPlaying = true;
+        hideMusicError();
+      }).catch(function (err) {
+        musicPlaying = false;
+        var name = err && err.name ? err.name : '';
+        if (name === 'NotAllowedError') {
+          showMusicError('浏览器阻止了播放，请再点一次页面或点击「♪ 音乐」按钮');
+        } else if (name === 'NotSupportedError' || name === 'AbortError') {
+          showMusicError('音频加载失败：链接可能已失效，请替换 MUSIC_URL');
+        } else {
+          showMusicError('音频播放失败：' + (err && err.message ? err.message : '未知错误'));
+        }
+      });
+    } else {
+      musicPlaying = true;
+    }
   }
 
-  function activateMusicByAnyClick(e) {
-    if (musicActivated) return;
-    musicActivated = true;
-    createMusicFrame();
-    musicPlaying = true;
-
+  function onFirstInteraction(e) {
+    if (musicTried) return;
     var t = e.target;
+    // 如果首次点击的是音乐按钮，交给按钮的 click 逻辑处理，避免双触发
     if (t && t.closest && t.closest('#musicBtn')) {
-      // 首次点击的是音乐按钮：本次 click 只负责激活播放，不要立刻暂停
-      suppressNextMusicClick = true;
+      return;
     }
+    musicTried = true;
+    playMusic();
   }
 
-  // 捕获阶段监听：用户第一次点击页面任意位置时尝试播放
-  document.addEventListener('touchstart', activateMusicByAnyClick, { passive: true, capture: true });
-  document.addEventListener('mousedown', activateMusicByAnyClick, { passive: true, capture: true });
+  // 用 touchstart / mousedown 在同步调用栈里触发 play()，满足浏览器"用户手势"要求
+  document.addEventListener('touchstart', onFirstInteraction, { passive: true, capture: true });
+  document.addEventListener('mousedown', onFirstInteraction, { passive: true, capture: true });
 
   if (musicBtn) {
     musicBtn.addEventListener('click', function () {
-      if (suppressNextMusicClick) {
-        suppressNextMusicClick = false;
-        return;
-      }
-
       if (musicPlaying) {
-        // 暂停：销毁隐藏 iframe，停止声音
-        destroyMusicFrame();
+        audio.pause();
         musicPlaying = false;
       } else {
-        // 播放：重新创建隐藏 iframe（按钮点击本身是用户手势）
-        musicActivated = true;
-        createMusicFrame();
-        musicPlaying = true;
+        musicTried = true;
+        playMusic();
       }
       // 按钮文字保持「♪ 音 乐」不变
     });
@@ -932,8 +969,6 @@
   /* ---------- 启动 ---------- */
   resize();
 
-  // 注意：打开页面时不创建 iframe，也不显示任何音乐弹窗；
-  // 首次用户点击任意位置后才开始尝试播放。
   try { renderScene(nowMs()); }
   catch (err) { showError('首帧错误: ' + (err && err.message ? err.message : err)); }
   setTimeout(resize, 200);
