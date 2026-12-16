@@ -112,6 +112,25 @@
   }
   .btn:active { transform: scale(0.96); }
 
+  /* 隐藏的音乐播放器容器：不显示弹窗，但在屏幕外运行 iframe */
+  .music-holder {
+    position: fixed;
+    left: -9999px;
+    top: -9999px;
+    width: 330px;
+    height: 86px;
+    opacity: 0;
+    pointer-events: none;
+    overflow: hidden;
+    z-index: -1;
+  }
+  .music-holder iframe {
+    display: block;
+    border: 0;
+    width: 330px;
+    height: 86px;
+  }
+
   .wish {
     position: fixed; left: 50%; top: 50%;
     transform: translate(-50%, -50%) scale(0.94);
@@ -157,11 +176,15 @@
   <div class="subline">愿 你 所 愿 皆 所 得</div>
 </div>
 
-<div class="hint" id="hint">拖动旋转 · 点击「许个愿」许愿</div>
+<div class="hint" id="hint">点击任意处播放音乐 · 拖动旋转 · 点击「许个愿」许愿</div>
+
+<!-- 隐藏音乐容器：不显示弹窗，iframe 在屏幕外运行 -->
+<div class="music-holder" id="musicHolder" aria-hidden="true"></div>
 
 <div class="dock">
   <button class="btn" id="snowBtn">停 雪</button>
   <button class="btn" id="wishBtn">许 个 愿</button>
+  <button class="btn" id="musicBtn">♪ 音 乐</button>
 </div>
 
 <div class="wish" id="wishText">愿 你 所 愿 皆 所 得 ✦</div>
@@ -732,7 +755,6 @@
   function onUp() {
     if (!dragging) return;
     dragging = false;
-    // 已移除点击空白触发 triggerStar()，只有「许个愿」按钮才触发
   }
 
   function triggerStar() {
@@ -793,14 +815,27 @@
     if (e.key === 'ArrowRight') rotVel = 0.02;
   });
 
-  /* ---------- 许愿 ---------- */
+  /* ---------- 许愿（16 条） ---------- */
   var wishEl = document.getElementById('wishText');
   var wishTimer = null;
+
   var WISHES = [
     '愿 你 所 愿 皆 所 得 ✦',
     '平 安 喜 乐 · 万 事 胜 意 ✦',
     '愿 今 夜 的 光 · 照 亮 整 年 ✦',
-    '心 之 所 向 · 皆 是 暖 阳 ✦'
+    '心 之 所 向 · 皆 是 暖 阳 ✦',
+    '岁 末 将 至 · 平 安 顺 遂 ✦',
+    '愿 你 夜 里 有 灯 · 梦 里 有 人 ✦',
+    '所 求 皆 所 愿 · 所 行 化 坦 途 ✦',
+    '圣 诞 快 乐 · 不 止 今 天 ✦',
+    '愿 冬 日 暖 暖 · 每 日 都 吃 得 好 睡 得 香 ✦',
+    '有 趣 有 盼 · 无 灾 无 难 ✦',
+    '愿 你 的 圣 诞 · 像 你 本 人 一 样 温 暖 ✦',
+    '一 年 将 尽 · 感 谢 你 一 直 都 在 ✦',
+    '愿 圣 诞 树 下 的 每 个 愿 望 · 都 与 你 相 关 ✦',
+    '雪 落 无 声 · 祝 你 平 安 喜 乐 ✦',
+    '愿 你 的 每 一 天 · 都 欢 乐 又 明 亮 ✦',
+    '圣 诞 快 乐 · 新 的 一 年 好 消 息 不 断 ✦'
   ];
   var wishIndex = 0;
 
@@ -825,8 +860,80 @@
     });
   }
 
+  /* ---------- 背景音乐：隐藏 iframe；首次任意点击开始播放；按钮切换播放/暂停 ---------- */
+  var musicBtn = document.getElementById('musicBtn');
+  var musicHolder = document.getElementById('musicHolder');
+  var musicFrame = null;
+  var musicPlaying = false;
+  var musicActivated = false;
+  var suppressNextMusicClick = false;
+
+  var MUSIC_SRC = 'https://music.163.com/outchain/player?type=2&id=2659260745&auto=1&height=66';
+
+  function createMusicFrame() {
+    if (musicFrame || !musicHolder) return;
+    musicFrame = document.createElement('iframe');
+    musicFrame.setAttribute('frameborder', 'no');
+    musicFrame.setAttribute('border', '0');
+    musicFrame.setAttribute('marginwidth', '0');
+    musicFrame.setAttribute('marginheight', '0');
+    musicFrame.setAttribute('allow', 'autoplay');
+    musicFrame.width = '330';
+    musicFrame.height = '86';
+    musicFrame.src = MUSIC_SRC + '&_=' + Date.now();
+    musicHolder.appendChild(musicFrame);
+  }
+
+  function destroyMusicFrame() {
+    if (musicFrame && musicFrame.parentNode) {
+      musicFrame.parentNode.removeChild(musicFrame);
+    }
+    musicFrame = null;
+  }
+
+  function activateMusicByAnyClick(e) {
+    if (musicActivated) return;
+    musicActivated = true;
+    createMusicFrame();
+    musicPlaying = true;
+
+    var t = e.target;
+    if (t && t.closest && t.closest('#musicBtn')) {
+      // 首次点击的是音乐按钮：本次 click 只负责激活播放，不要立刻暂停
+      suppressNextMusicClick = true;
+    }
+  }
+
+  // 捕获阶段监听：用户第一次点击页面任意位置时尝试播放
+  document.addEventListener('touchstart', activateMusicByAnyClick, { passive: true, capture: true });
+  document.addEventListener('mousedown', activateMusicByAnyClick, { passive: true, capture: true });
+
+  if (musicBtn) {
+    musicBtn.addEventListener('click', function () {
+      if (suppressNextMusicClick) {
+        suppressNextMusicClick = false;
+        return;
+      }
+
+      if (musicPlaying) {
+        // 暂停：销毁隐藏 iframe，停止声音
+        destroyMusicFrame();
+        musicPlaying = false;
+      } else {
+        // 播放：重新创建隐藏 iframe（按钮点击本身是用户手势）
+        musicActivated = true;
+        createMusicFrame();
+        musicPlaying = true;
+      }
+      // 按钮文字保持「♪ 音 乐」不变
+    });
+  }
+
   /* ---------- 启动 ---------- */
   resize();
+
+  // 注意：打开页面时不创建 iframe，也不显示任何音乐弹窗；
+  // 首次用户点击任意位置后才开始尝试播放。
   try { renderScene(nowMs()); }
   catch (err) { showError('首帧错误: ' + (err && err.message ? err.message : err)); }
   setTimeout(resize, 200);
