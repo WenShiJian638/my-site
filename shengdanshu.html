@@ -2,7 +2,7 @@
 <html lang="zh-CN">
 <head>
 <meta charset="UTF-8">
-<meta name="viewport" content="width=device-width, initial-scale=1.0, maximum-scale=5.0, viewport-fit=cover">
+<meta name="viewport" content="width=device-width, initial-scale=1.0, maximum-scale=1.0, minimum-scale=1.0, user-scalable=no, viewport-fit=cover">
 <meta name="format-detection" content="telephone=no">
 <title>Merry Christmas · 圣诞树</title>
 <style>
@@ -22,6 +22,7 @@
     -webkit-user-select: none;
     -webkit-tap-highlight-color: transparent;
     -webkit-touch-callout: none;
+    touch-action: none;
   }
   body { position: fixed; inset: 0; }
 
@@ -30,6 +31,7 @@
     width: 100%; height: 100%;
     display: block;
     touch-action: none;
+    outline: none;
     z-index: 0;
   }
 
@@ -105,6 +107,8 @@
     padding: 10px 18px; border-radius: 999px;
     cursor: pointer; white-space: nowrap; font-weight: 300;
     transition: background 0.3s, border-color 0.3s, color 0.3s, transform 0.2s;
+    touch-action: manipulation;
+    outline: none;
   }
   .btn:active { transform: scale(0.96); }
 
@@ -153,7 +157,7 @@
   <div class="subline">愿 你 所 愿 皆 所 得</div>
 </div>
 
-<div class="hint" id="hint">拖动旋转 · 点击点亮星星</div>
+<div class="hint" id="hint">拖动旋转 · 点击「许个愿」许愿</div>
 
 <div class="dock">
   <button class="btn" id="snowBtn">停 雪</button>
@@ -165,6 +169,30 @@
 <script>
 (function () {
   'use strict';
+
+  /* ========== 禁止页面缩放 / 双击放大 / 长按菜单 ========== */
+  document.addEventListener('gesturestart', function (e) { e.preventDefault(); }, { passive: false });
+  document.addEventListener('gesturechange', function (e) { e.preventDefault(); }, { passive: false });
+  document.addEventListener('gestureend', function (e) { e.preventDefault(); }, { passive: false });
+  document.addEventListener('contextmenu', function (e) { e.preventDefault(); });
+
+  document.addEventListener('touchstart', function (e) {
+    if (e.touches.length > 1) e.preventDefault();
+  }, { passive: false });
+
+  var lastTouchEnd = 0;
+  document.addEventListener('touchend', function (e) {
+    var now = Date.now();
+    if (now - lastTouchEnd <= 300) {
+      var target = e.target;
+      if (!target || !target.closest || !target.closest('.btn')) {
+        e.preventDefault();
+      }
+    }
+    lastTouchEnd = now;
+  }, { passive: false });
+
+  document.addEventListener('dblclick', function (e) { e.preventDefault(); }, { passive: false });
 
   /* ========== 微信 + 本地文件 环境检测 ========== */
   var UA = navigator.userAgent || '';
@@ -204,7 +232,6 @@
   var canvas = document.getElementById('scene');
   if (!canvas) { showError('找不到 canvas'); return; }
 
-  // getContext 降级：某些老 WebView 不支持 {alpha:false}
   var ctx = null;
   try {
     ctx = canvas.getContext('2d', { alpha: false });
@@ -264,7 +291,6 @@
   var LIGHT_COUNT  = IS_MOBILE ? 190 : 420;
   var BAUBLE_COUNT = IS_MOBILE ? 32  : 48;
 
-  // 松针
   for (var i = 0; i < NEEDLE_COUNT; i++) {
     var t = Math.pow(Math.random(), 0.78);
     var a = Math.random() * Math.PI * 2;
@@ -276,7 +302,6 @@
       [Math.round(g*0.42), Math.round(g*1.55), Math.round(g*0.7)], 'needle');
   }
 
-  // 灯带
   for (var s = 0; s < 2; s++) {
     for (var j = 0; j < LIGHT_COUNT; j++) {
       var tt = j / (LIGHT_COUNT - 1);
@@ -293,7 +318,6 @@
     }
   }
 
-  // 彩球
   for (var b = 0; b < BAUBLE_COUNT; b++) {
     var bt = 0.16 + Math.pow(Math.random(), 0.9) * 0.82;
     var ba = Math.random() * Math.PI * 2;
@@ -343,7 +367,7 @@
 
   /* ---------- 状态 ---------- */
   var rot = 0, rotVel = 0.0032;
-  var dragging = false, lastX = 0, moved = 0;
+  var dragging = false, lastX = 0;
   var snowOn = true, starPulse = 0, time = 0;
 
   var render = [];
@@ -362,7 +386,7 @@
     });
   }
 
-  /* ---------- 尺寸（强兜底） ---------- */
+  /* ---------- 尺寸 ---------- */
   var bgGrad = null;
   function getW() {
     return window.innerWidth ||
@@ -421,7 +445,7 @@
     return Date.now();
   }
 
-  /* ---------- 绘制：背景 ---------- */
+  /* ---------- 背景 ---------- */
   function drawBackground() {
     ctx.fillStyle = bgGrad;
     ctx.fillRect(0, 0, W, H);
@@ -692,23 +716,23 @@
     requestAnimationFrame(loop);
   }
 
-  /* ---------- 交互 ---------- */
+  /* ---------- 交互：仅保留拖动旋转，空白点击无反应 ---------- */
   function onDown(x) {
     if (dragging) return;
-    dragging = true; moved = 0; lastX = x;
+    dragging = true;
+    lastX = x;
   }
   function onMove(x) {
     if (!dragging) return;
     var dx = x - lastX;
     lastX = x;
-    moved += Math.abs(dx);
     rotVel = dx * 0.0022;
     rot += dx * 0.006;
   }
   function onUp() {
     if (!dragging) return;
     dragging = false;
-    if (moved < 10) triggerStar();
+    // 已移除点击空白触发 triggerStar()，只有「许个愿」按钮才触发
   }
 
   function triggerStar() {
@@ -732,24 +756,36 @@
 
   canvas.addEventListener('touchstart', function (e) {
     e.preventDefault();
+    if (e.touches.length > 1) return;
     var t = e.touches[0];
     onDown(t.clientX);
   }, { passive: false });
+
   canvas.addEventListener('touchmove', function (e) {
     e.preventDefault();
+    if (e.touches.length > 1) return;
     var t = e.touches[0];
     onMove(t.clientX);
   }, { passive: false });
+
   canvas.addEventListener('touchend', function (e) {
     e.preventDefault();
-    onUp();
+    if (e.touches.length === 0) onUp();
   }, { passive: false });
-  canvas.addEventListener('touchcancel', function () { dragging = false; });
+
+  canvas.addEventListener('touchcancel', function (e) {
+    e.preventDefault();
+    dragging = false;
+  }, { passive: false });
 
   canvas.addEventListener('wheel', function (e) {
     e.preventDefault();
     rotVel += e.deltaX * 0.00004;
     rot += e.deltaY * 0.0006;
+  }, { passive: false });
+
+  window.addEventListener('wheel', function (e) {
+    if (e.ctrlKey) e.preventDefault();
   }, { passive: false });
 
   window.addEventListener('keydown', function (e) {
@@ -789,7 +825,7 @@
     });
   }
 
-  /* ---------- 启动：同步画首帧 ---------- */
+  /* ---------- 启动 ---------- */
   resize();
   try { renderScene(nowMs()); }
   catch (err) { showError('首帧错误: ' + (err && err.message ? err.message : err)); }
